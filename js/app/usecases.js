@@ -7,9 +7,18 @@ function doRegister() {
   var keys = Object.keys(entries).sort();
   if (!keys.length) return;
 
-  // API未設定ならモック動作
-  if (!CLIENT_ID || !gapiInited || !gisInited) {
+  // CLIENT_ID 未設定ならモック動作
+  if (!CLIENT_ID) {
     doMockRegister(keys);
+    return;
+  }
+  // Google の読み込み失敗・未完了（以前は黙ってモックになっていた）
+  if (gapiInitError) {
+    alert('Google Calendar API の初期化に失敗しました。\n' + apiErrorMessage(gapiInitError));
+    return;
+  }
+  if (!gapiInited || !gisInited) {
+    alert('Google との接続を準備中です。数秒待ってからもう一度押してください。');
     return;
   }
 
@@ -29,23 +38,37 @@ function doRegister() {
 // 範囲内で「シフト名以外」の予定を返す
 function fetchForeignEvents(keys, callback) {
   var shiftNames = shifts.map(function(s) { return s.name; });
-  var timeMin = toISO(keys[0], '00:00');
-  var timeMax = toISO(keys[keys.length-1], '23:59');
-  gapi.client.calendar.events.list({
-    calendarId: CALENDAR_ID,
-    timeMin: timeMin,
-    timeMax: timeMax,
-    singleEvents: true,
-    maxResults: 100,
-  }).then(function(res) {
-    var foreign = (res.result.items || []).filter(function(e) {
+  listEventsStartingIn(keys[0], keys[keys.length-1]).then(function(items) {
+    var foreign = items.filter(function(e) {
       return !isShiftEvent(e, shiftNames);
     });
     callback(foreign);
   }).catch(function(err) {
     showStatus(null);
-    alert('予定の取得に失敗しました: ' + ((err.result||{}).error||{}).message || err);
+    alert('予定の取得に失敗しました: ' + apiErrorMessage(err));
   });
+}
+
+// シフト1日分 → Calendar API のイベントリソース
+function buildEventResource(dateKey, shiftName) {
+  var shift = shifts.find(function(s) { return s.name === shiftName; }) || {};
+  if (shift.start && shift.end) {
+    var startDt = new Date(dateKey + 'T' + shift.start + ':00+09:00');
+    var endDt   = new Date(dateKey + 'T' + shift.end   + ':00+09:00');
+    if (endDt <= startDt) endDt.setDate(endDt.getDate() + 1); // 日跨ぎ
+    return {
+      summary: shiftName,
+      start: { dateTime: startDt.toISOString(), timeZone: 'Asia/Tokyo' },
+      end:   { dateTime: endDt.toISOString(),   timeZone: 'Asia/Tokyo' },
+    };
+  }
+  // 時間なし → 終日予定（end は翌日）
+  var nextDay = new Date(dateKey); nextDay.setDate(nextDay.getDate() + 1);
+  return {
+    summary: shiftName,
+    start: { date: dateKey },
+    end:   { date: nextDay.toISOString().slice(0,10) },
+  };
 }
 
 // 実際のカレンダー書き込み（forced=trueは外部予定も含めて削除）
@@ -53,62 +76,39 @@ function registerEvents(forced, keys) {
   var regKeys = keys || pendingRegisterKeys || Object.keys(entries).sort();
   if (!regKeys.length) return;
 
-  var shiftNames = shifts.map(function(s) { return s.name; });
-  var timeMin = toISO(regKeys[0], '00:00');
-  var timeMax = toISO(regKeys[regKeys.length-1], '23:59');
+  // S-03 から来た場合などトークン切れに備えて再確認
+  authorize(function() {
+    var shiftNames = shifts.map(function(s) { return s.name; });
+    showStatus('既存の予定を確認中...');
 
-  showStatus('既存の予定を削除中...');
-
-  // ステップ1: 範囲内の削除対象を取得
-  gapi.client.calendar.events.list({
-    calendarId: CALENDAR_ID,
-    timeMin: timeMin,
-    timeMax: timeMax,
-    singleEvents: true,
-    maxResults: 500,
-  }).then(function(res) {
-    var items = res.result.items || [];
-    // シフト名に一致するものは常に削除。forced=trueなら外部予定も削除
-    var toDelete = items.filter(function(e) {
-      return forced || isShiftEvent(e, shiftNames);
+    // ステップ1: 範囲内の削除対象を取得して削除
+    listEventsStartingIn(regKeys[0], regKeys[regKeys.length-1]).then(function(items) {
+      // シフト名に一致するものは常に削除。forced=trueなら外部予定も削除
+      var toDelete = items.filter(function(e) {
+        return forced || isShiftEvent(e, shiftNames);
+      });
+      var done = 0;
+      return runSequentially(toDelete, function(e) {
+        showStatus('既存の予定を削除中... (' + (++done) + '/' + toDelete.length + ')');
+        return deleteEvent(e.id);
+      });
+    }).then(function() {
+      // ステップ2: 新規挿入
+      var done = 0;
+      return runSequentially(regKeys, function(k) {
+        showStatus('シフトを登録中... (' + (++done) + '/' + regKeys.length + ')');
+        return insertEvent(buildEventResource(k, entries[k]));
+      });
+    }).then(function() {
+      showStatus(null);
+      entries = {}; pendingRegisterKeys = null; cursor = 1;
+      renderMonth(); updateClearBtn(); updateConfirmBtn(); goTo('s02');
+      showToast('登録しました');
+    }).catch(function(err) {
+      showStatus(null);
+      console.error(err);
+      alert('登録に失敗しました: ' + apiErrorMessage(err));
     });
-    return Promise.all(toDelete.map(function(e) {
-      return gapi.client.calendar.events.delete({ calendarId: CALENDAR_ID, eventId: e.id });
-    }));
-  }).then(function() {
-    showStatus('シフトを登録中...');
-    // ステップ2: 新規挿入
-    return Promise.all(regKeys.map(function(k) {
-      var sn = entries[k];
-      var shift = shifts.find(function(s) { return s.name === sn; }) || {};
-      var resource;
-      if (shift.start) {
-        var startDt = new Date(k + 'T' + shift.start + ':00+09:00');
-        var endDt   = new Date(k + 'T' + shift.end   + ':00+09:00');
-        if (endDt <= startDt) endDt.setDate(endDt.getDate() + 1); // 日跨ぎ
-        resource = {
-          summary: sn,
-          start: { dateTime: startDt.toISOString(), timeZone: 'Asia/Tokyo' },
-          end:   { dateTime: endDt.toISOString(),   timeZone: 'Asia/Tokyo' },
-        };
-      } else {
-        var nextDay = new Date(k); nextDay.setDate(nextDay.getDate() + 1);
-        resource = {
-          summary: sn,
-          start: { date: k },
-          end:   { date: nextDay.toISOString().slice(0,10) },
-        };
-      }
-      return gapi.client.calendar.events.insert({ calendarId: CALENDAR_ID, resource: resource });
-    }));
-  }).then(function() {
-    showStatus(null);
-    entries = {}; pendingRegisterKeys = null; cursor = 1;
-    renderMonth(); updateClearBtn(); updateConfirmBtn(); goTo('s02');
-    showToast('登録しました');
-  }).catch(function(err) {
-    showStatus(null);
-    alert('登録に失敗しました: ' + ((err.result||{}).error||{}).message || err);
   });
 }
 

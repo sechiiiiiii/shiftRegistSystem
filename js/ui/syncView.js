@@ -10,7 +10,7 @@ function showWarningScreen(keys, foreignEvents) {
   // 外部予定リスト
   var fl = foreignEvents.map(function(e) {
     var d = new Date(e.start.dateTime || e.start.date);
-    return '<li>' + (d.getMonth()+1) + '/' + d.getDate() + ' ' + e.summary + '</li>';
+    return '<li>' + (d.getMonth()+1) + '/' + d.getDate() + ' ' + escapeHtml(e.summary || '（タイトルなし）') + '</li>';
   }).join('');
   document.getElementById('foreign-list').innerHTML = fl;
 
@@ -23,4 +23,11 @@ function showWarningScreen(keys, foreignEvents) {
   });
   document.getElementById('confirm-table').innerHTML = html;
   goTo('s03');
+}
+
+// カレンダーの予定名をHTMLに埋め込む前にエスケープ
+function escapeHtml(str) {
+  return String(str).replace(/[&<>"']/g, function(c) {
+    return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c];
+  });
 }

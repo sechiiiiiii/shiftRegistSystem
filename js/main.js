@@ -4,8 +4,9 @@
 (function() {
   var saved = loadCookie();
   if (saved && saved.length) {
-    shifts = saved.map(normalizeShift);
     nextId = saved.reduce(function(mx, s) { return Math.max(mx, (s.id||0)+1); }, 10);
+    shifts = ensureDayOff(saved.map(normalizeShift), nextId);
+    if (shifts.length > saved.length) nextId++;
   } else {
     document.getElementById('tips-overlay').classList.add('open');
   }

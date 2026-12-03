@@ -2,6 +2,7 @@
 // シフト種別 = { id, name, start, end, colorId, followIds }
 //   colorId   : Googleカレンダーの予定の色番号（'1'〜'11'）
 //   followIds : ボタン1回で翌日以降に続けて入れるシフト種別の id（順番どおり）
+//   isDayOff  : 「休み」の特別な種別。削除できず、時刻なし（カレンダーに登録しない）
 
 // Googleカレンダーで予定に付けられる11色（番号は Calendar API の colorId）
 //   hex       : 今のGoogleカレンダー画面での見た目の色
@@ -25,7 +26,7 @@ var DEFAULT_SHIFTS = [
   { id:2, name:'明け', start:null, end:null, colorId:'2', followIds:[] },
   { id:3, name:'早番', start:'08:00', end:'17:00', colorId:'5', followIds:[] },
   { id:4, name:'遅番', start:'12:00', end:'21:00', colorId:'6', followIds:[] },
-  { id:5, name:'休み', start:null, end:null, colorId:'8', followIds:[] },
+  { id:5, name:'休み', start:null, end:null, colorId:'8', followIds:[], isDayOff:true },
 ];
 var shifts = DEFAULT_SHIFTS.map(function(s){ return Object.assign({}, s, { followIds: s.followIds.slice() }); });
 var nextId = 10;
@@ -102,7 +103,25 @@ function normalizeShift(s) {
     id: s.id, name: s.name, start: s.start || null, end: s.end || null,
     colorId: s.colorId || nearestColorId(s.color),
     followIds: Array.isArray(s.followIds) ? s.followIds.slice() : [],
+    isDayOff: !!s.isDayOff,
   };
+}
+
+/**
+ * 「休み」の特別な種別が必ず1つある一覧を返す
+ * 旧データでは名前が「休み」の種別を特別扱いにし、無ければ末尾に追加する
+ * 冪等性: あり（何度通しても同じ一覧になる）
+ * @param {Object[]} list - シフト種別の一覧
+ * @param {number} newId - 追加が必要なときに使う id
+ * @returns {Object[]}
+ */
+function ensureDayOff(list, newId) {
+  if (list.some(function(s){ return s.isDayOff; })) return list;
+  var named = list.find(function(s){ return s.name === '休み'; });
+  if (named) {
+    return list.map(function(s){ return s === named ? Object.assign({}, s, { start:null, end:null, isDayOff:true }) : s; });
+  }
+  return list.concat([{ id:newId, name:'休み', start:null, end:null, colorId:'8', followIds:[], isDayOff:true }]);
 }
 
 /**

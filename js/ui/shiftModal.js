@@ -66,6 +66,12 @@ function readPickerTime(hourColId, minColId) {
   return h === NO_TIME ? null : h + ':' + getColValue(minColId, MINS);
 }
 
+/** 時刻欄（見出し＋ピッカー）の表示・非表示を切り替える */
+function setTimeSectionVisible(visible) {
+  document.getElementById('time-label').style.display = visible ? '' : 'none';
+  document.getElementById('time-pickers-wrap').style.display = visible ? '' : 'none';
+}
+
 // --- モーダル ---
 function openAddModal() {
   editingShiftId = null;
@@ -74,6 +80,7 @@ function openAddModal() {
   selectColor('7'); setFollowIds([]);
   document.getElementById('modal-save-btn').textContent = '追加';
   document.getElementById('modal-delete-btn').style.display = 'none';
+  setTimeSectionVisible(true);
   document.getElementById('modal-err').textContent = '';
   document.getElementById('modal-overlay').classList.add('open');
   setupTimePickers('09:00', '17:00');
@@ -88,7 +95,9 @@ function openEditModal(id) {
   document.getElementById('new-name').value = s.name;
   selectColor(s.colorId); setFollowIds(s.followIds);
   document.getElementById('modal-save-btn').textContent = '保存';
-  document.getElementById('modal-delete-btn').style.display = '';
+  // 「休み」は削除不可・時刻なし固定なので、削除ボタンと時刻欄を隠す
+  document.getElementById('modal-delete-btn').style.display = s.isDayOff ? 'none' : '';
+  setTimeSectionVisible(!s.isDayOff);
   document.getElementById('modal-err').textContent = '';
   document.getElementById('modal-overlay').classList.add('open');
   setupTimePickers(s.start, s.end);
@@ -99,14 +108,16 @@ function closeModal() { document.getElementById('modal-overlay').classList.remov
 function saveShift() {
   var name = document.getElementById('new-name').value.trim();
   if (!name) { document.getElementById('modal-err').textContent = '名前を入力してください'; return; }
-  var startVal = readPickerTime('sh-col', 'sm-col');
-  var endVal   = readPickerTime('eh-col', 'em-col');
+  var editing = shifts.find(function(x) { return x.id === editingShiftId; });
+  var isDayOff = !!(editing && editing.isDayOff);
+  // 「休み」は時刻なし固定（カレンダーに登録しない）
+  var startVal = isDayOff ? null : readPickerTime('sh-col', 'sm-col');
+  var endVal   = isDayOff ? null : readPickerTime('eh-col', 'em-col');
   // 片方だけ時刻ありだと予定の長さが決まらないため、両方そろえてもらう
   if (!startVal !== !endVal) { document.getElementById('modal-err').textContent = '開始と終了は両方とも時刻にするか、両方とも「--」にしてください'; return; }
   var fields = { name: name, start: startVal, end: endVal, colorId: editingColorId, followIds: editingFollowIds.slice() };
-  if (editingShiftId !== null) {
-    var s = shifts.find(function(x) { return x.id === editingShiftId; });
-    if (s) Object.assign(s, fields);
+  if (editing) {
+    Object.assign(editing, fields);
   } else {
     shifts.push(Object.assign({ id: nextId++ }, fields));
   }
@@ -115,6 +126,8 @@ function saveShift() {
 
 function deleteShift() {
   if (editingShiftId === null) return;
+  var target = shifts.find(function(x) { return x.id === editingShiftId; });
+  if (target && target.isDayOff) return;  // 「休み」は消せない
   var deletedId = editingShiftId;
   shifts = shifts.filter(function(x) { return x.id !== deletedId; });
   // 他の種別の「続けて入れる日」から消した種別を外す

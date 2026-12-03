@@ -65,7 +65,7 @@
     <div id="color-swatches" class="color-swatches"></div>
 
     <!-- ドラムピッカー（時「--」＝時刻なし：Googleカレンダーには登録しない） -->
-    <div class="modal-label">時間（「--」は登録しない）</div>
+    <div class="modal-label" id="time-label">時間（「--」は登録しない）</div>
     <div id="time-pickers-wrap" class="time-pickers-row">
       <div class="time-group">
         <div class="time-group-label">開始</div>
@@ -115,7 +115,7 @@
       <li>シフトボタンをタップ → 入力（「夜勤→明け→休み」のボタンは3日分まとめて入力）</li>
       <li>シフトボタンを長押し → 編集</li>
       <li>クリアボタン → 直前の入力を取り消す</li>
-      <li>「+ 追加」でシフト種別を追加できます</li>
+      <li>「+ 追加」でシフト種別を追加できます（「休み」は削除できません）</li>
       <li>登録する → Googleカレンダーへ反映（時間が「--」のシフトは登録しない）</li>
     </ul>
     <button onclick="closeTips()">OK</button>

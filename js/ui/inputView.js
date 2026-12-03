@@ -9,15 +9,12 @@ function updateNavBtns(){
 }
 
 /**
- * 表示月を delta だけ移動する
+ * 表示月を delta だけ移動する（入力中のシフトは月をまたいで保持する）
  * @param {number} delta - 移動する月数（-1 / 1）
- * @param {boolean} keep - true なら入力中のシフトを残す（月末まで入力して自動で翌月へ進む場合）
  */
-function changeMonth(delta, keep){
-  // 手動の月移動は入力を破棄するため、誤操作で消えないよう確認する
-  if(!keep && Object.keys(entries).length && !confirm('入力中のシフトが消えます。月を移動しますか？')) return;
+function changeMonth(delta){
   month+=delta; if(month>12){month=1;year++;} if(month<1){month=12;year--;}
-  if(!keep) entries={}; cursor=1;
+  cursor=1;
   renderMonth(); updateNavBtns(); updateClearBtn(); updateConfirmBtn();
 }
 
@@ -87,7 +84,7 @@ function applyShift(name){
   var last=new Date(year,month,0).getDate(), next=null;
   for(var d=cursor+1;d<=last;d++){ if(!entries[dateKey(d)]){ next=d; break; } }
   if(next!==null){ cursor=next; renderMonth(); updateClearBtn(); }
-  else { renderMonth(); changeMonth(1,true); }
+  else { renderMonth(); changeMonth(1); }
   updateConfirmBtn();
 }
 

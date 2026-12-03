@@ -65,22 +65,34 @@ function fetchForeignEvents(keys, callback) {
 // シフト1日分 → Calendar API のイベントリソース
 function buildEventResource(dateKey, shiftName) {
   var shift = shifts.find(function(s) { return s.name === shiftName; }) || {};
+  var resource = buildEventTime(dateKey, shift);
+  resource.summary = shiftName;
+  // シフト種別に設定した Google の色で登録する
+  if (shift.colorId) resource.colorId = shift.colorId;
+  return resource;
+}
+
+/**
+ * シフト種別の時間設定 → 予定の start / end
+ * 冪等性: あり
+ * @param {string} dateKey - 'YYYY-MM-DD'
+ * @param {Object} shift - シフト種別
+ * @returns {{start:Object,end:Object}}
+ */
+function buildEventTime(dateKey, shift) {
   if (shift.start && shift.end) {
     var startDt = new Date(dateKey + 'T' + shift.start + ':00+09:00');
     var endDt   = new Date(dateKey + 'T' + shift.end   + ':00+09:00');
     if (endDt <= startDt) endDt.setDate(endDt.getDate() + 1); // 日跨ぎ
     return {
-      summary: shiftName,
       start: { dateTime: startDt.toISOString(), timeZone: 'Asia/Tokyo' },
       end:   { dateTime: endDt.toISOString(),   timeZone: 'Asia/Tokyo' },
     };
   }
   // 時間なし → 終日予定（end は翌日）
-  var nextDay = new Date(dateKey); nextDay.setDate(nextDay.getDate() + 1);
   return {
-    summary: shiftName,
     start: { date: dateKey },
-    end:   { date: nextDay.toISOString().slice(0,10) },
+    end:   { date: addDaysKey(dateKey, 1) },
   };
 }
 

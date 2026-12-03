@@ -4,7 +4,7 @@
 (function() {
   var saved = loadCookie();
   if (saved && saved.length) {
-    shifts = saved;
+    shifts = saved.map(normalizeShift);
     nextId = saved.reduce(function(mx, s) { return Math.max(mx, (s.id||0)+1); }, 10);
   } else {
     document.getElementById('tips-overlay').classList.add('open');

@@ -24,13 +24,13 @@ function renderMonth(){
   var head=''; days.forEach(function(d){ head+='<div class="cal-head-cell '+d[1]+'">'+d[0]+'</div>'; });
   document.getElementById('cal-head').innerHTML=head;
   var first=new Date(year,month-1,1).getDay(), last=new Date(year,month,0).getDate();
-  var cm=colorMap(), html='';
+  var html='';
   for(var i=0;i<first;i++) html+='<div class="cal-cell empty"><div class="day-top"></div><div class="day-sep"></div><div class="day-bottom"></div></div>';
   for(var d=1;d<=last;d++){
-    var k=dateKey(d), sn=entries[k]||'', bg=sn&&cm[sn]?cm[sn]:'', sel=cursor===d?'selected':'';
+    var k=dateKey(d), sn=entries[k]||'', style=sn?shiftStyle(sn):'', sel=cursor===d?'selected':'';
     html+='<div class="cal-cell '+sel+'" onclick="setCursor('+d+')">';
     html+='<div class="day-top">'+d+'</div><div class="day-sep"></div>';
-    html+='<div class="day-bottom" style="'+(bg?'background:'+bg+';':'')+'">'+sn+'</div></div>';
+    html+='<div class="day-bottom" style="'+style+'">'+sn+'</div></div>';
   }
   document.getElementById('cal').innerHTML=html;
 }
@@ -68,8 +68,11 @@ function renderShiftBtns(){
   shifts.forEach(function(s){
     var b=document.createElement('button');
     b.textContent=s.name;
-    if(s.color) b.style.background=s.color;
-    addLongPress(b, function(){ applyShift(s.name); }, function(){ openEditModal(s.id); });
+    b.style.cssText=shiftStyle(s.name);
+    // 続けて入る日があるボタンは「夜勤→明け→休み」のように並びを表示する
+    var seq=shiftSequence(s);
+    if(seq.length>1){ b.textContent=seq.join('→'); b.title=seq.join(' → '); }
+    addLongPress(b, function(){ applyShift(s); }, function(){ openEditModal(s.id); });
     c.appendChild(b);
   });
   var ab=document.createElement('button');
@@ -78,14 +81,27 @@ function renderShiftBtns(){
   c.appendChild(ab);
 }
 
-function applyShift(name){
+/**
+ * カーソル日から、押したシフト（＋続けて入れる日）を入力し、次の未入力日へ進む
+ * 既に入力がある日は上書きする（ボタンを押した＝その並びで入れたい意図のため）
+ * @param {Object} shift - 押されたシフト種別
+ */
+function applyShift(shift){
   if(!cursor) return;
-  entries[dateKey(cursor)]=name;
-  var last=new Date(year,month,0).getDate(), next=null;
-  for(var d=cursor+1;d<=last;d++){ if(!entries[dateKey(d)]){ next=d; break; } }
-  if(next!==null){ cursor=next; renderMonth(); updateClearBtn(); }
-  else { renderMonth(); changeMonth(1); }
+  var startKey=dateKey(cursor), names=shiftSequence(shift);
+  Object.assign(entries, buildSequenceEntries(startKey, names));
+  moveCursorTo(nextEmptyKey(addDaysKey(startKey, names.length)));
   updateConfirmBtn();
+}
+
+/**
+ * 指定日にカーソルを移し、その月を表示する
+ * @param {string} key - 'YYYY-MM-DD'
+ */
+function moveCursorTo(key){
+  var p=key.split('-').map(Number);
+  year=p[0]; month=p[1]; cursor=p[2];
+  renderMonth(); updateNavBtns(); updateClearBtn();
 }
 
 function updateConfirmBtn(){ document.getElementById('confirm-btn').disabled=Object.keys(entries).length===0; }

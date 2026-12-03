@@ -64,14 +64,9 @@
     <div class="modal-label">色（Googleカレンダーの色）<span id="color-name"></span></div>
     <div id="color-swatches" class="color-swatches"></div>
 
-    <!-- 時間トグル -->
-    <label class="time-toggle-row">
-      <input type="checkbox" id="has-time" onchange="toggleTimePickers()">
-      時間を設定する
-    </label>
-
-    <!-- ドラムピッカー（時間あり時のみ表示） -->
-    <div id="time-pickers-wrap" class="time-pickers-row" style="display:none;">
+    <!-- ドラムピッカー（時「--」＝時刻なし：Googleカレンダーには登録しない） -->
+    <div class="modal-label">時間（「--」は登録しない）</div>
+    <div id="time-pickers-wrap" class="time-pickers-row">
       <div class="time-group">
         <div class="time-group-label">開始</div>
         <div class="picker-wrap">
@@ -121,7 +116,7 @@
       <li>シフトボタンを長押し → 編集</li>
       <li>クリアボタン → 直前の入力を取り消す</li>
       <li>「+ 追加」でシフト種別を追加できます</li>
-      <li>確認する → Googleカレンダーへ反映</li>
+      <li>登録する → Googleカレンダーへ反映（時間が「--」のシフトは登録しない）</li>
     </ul>
     <button onclick="closeTips()">OK</button>
   </div>

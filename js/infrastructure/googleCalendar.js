@@ -1,6 +1,5 @@
 // インフラ: Google 認証（GIS）と Calendar API（gapi）のラッパー
 
-var isAuthed = false;
 var tokenClient = null, gapiInited = false, gisInited = false;
 var gapiInitError = null;   // gapi 初期化に失敗したときのエラー
 var tokenExpiresAt = 0;     // アクセストークンの有効期限（ミリ秒）
@@ -42,7 +41,6 @@ function authorize(callback) {
     if (resp.error) { showStatus(null); alert('認証に失敗しました: ' + resp.error); return; }
     gapi.client.setToken({ access_token: resp.access_token });
     tokenExpiresAt = Date.now() + (Number(resp.expires_in) || 3600) * 1000;
-    isAuthed = true;
     callback();
   };
   // prompt:'' → 初回だけ同意画面、以降は省略される

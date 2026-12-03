@@ -119,4 +119,3 @@ function doMockRegister(keys) {
   showToast('登録しました（モック）');
 }
 
-function doSignIn(){ isAuthed=true; doRegister(); }

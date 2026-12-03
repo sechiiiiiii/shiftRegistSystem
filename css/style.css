@@ -13,8 +13,6 @@ input[type="text"] { font-size: 1rem; border: 1px solid #000; padding: 0.4em 0.5
 #toast { display: none; position: fixed; top: 1em; left: 50%; transform: translateX(-50%); background: #000; color: #fff; padding: 0.5em 1.5em; z-index: 200; }
 
 /* S-01 認証 */
-#s01 { justify-content: center; align-items: center; gap: 2em; padding: 3em 2em; }
-#s01 p { text-align: center; line-height: 1.8; }
 
 /* 月ナビ */
 .month-nav { display: flex; align-items: center; border-bottom: 2px solid #aaa; flex-shrink: 0; }

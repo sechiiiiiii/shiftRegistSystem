@@ -8,9 +8,13 @@ function updateNavBtns(){
   document.getElementById('next-btn').textContent=n.m+'月へ →';
 }
 
-function changeMonth(delta, keep){
+/**
+ * 表示月を delta だけ移動する（入力中のシフトは月をまたいで保持する）
+ * @param {number} delta - 移動する月数（-1 / 1）
+ */
+function changeMonth(delta){
   month+=delta; if(month>12){month=1;year++;} if(month<1){month=12;year--;}
-  if(!keep) entries={}; cursor=1;
+  cursor=1;
   renderMonth(); updateNavBtns(); updateClearBtn(); updateConfirmBtn();
 }
 
@@ -80,7 +84,7 @@ function applyShift(name){
   var last=new Date(year,month,0).getDate(), next=null;
   for(var d=cursor+1;d<=last;d++){ if(!entries[dateKey(d)]){ next=d; break; } }
   if(next!==null){ cursor=next; renderMonth(); updateClearBtn(); }
-  else { renderMonth(); changeMonth(1,true); }
+  else { renderMonth(); changeMonth(1); }
   updateConfirmBtn();
 }
 

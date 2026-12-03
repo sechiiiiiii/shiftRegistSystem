@@ -35,10 +35,23 @@ function doRegister() {
   });
 }
 
-// 範囲内で「シフト名以外」の予定を返す
+/**
+ * 入力した日付に開始する予定だけを取得する
+ * 月をまたいで入力すると最初〜最後の日付の間に未入力の日ができるため、
+ * その日の既存予定を消さないよう入力日だけに絞り込む
+ * @param {string[]} keys - 入力した日付（'YYYY-MM-DD'、昇順）
+ * @returns {Promise<Object[]>} 対象日の予定
+ */
+function listEventsOnDates(keys) {
+  return listEventsStartingIn(keys[0], keys[keys.length-1]).then(function(items) {
+    return items.filter(function(e) { return keys.indexOf(eventStartDateKey(e)) !== -1; });
+  });
+}
+
+// 入力日の「シフト名以外」の予定を返す
 function fetchForeignEvents(keys, callback) {
   var shiftNames = shifts.map(function(s) { return s.name; });
-  listEventsStartingIn(keys[0], keys[keys.length-1]).then(function(items) {
+  listEventsOnDates(keys).then(function(items) {
     var foreign = items.filter(function(e) {
       return !isShiftEvent(e, shiftNames);
     });
@@ -81,8 +94,8 @@ function registerEvents(forced, keys) {
     var shiftNames = shifts.map(function(s) { return s.name; });
     showStatus('既存の予定を確認中...');
 
-    // ステップ1: 範囲内の削除対象を取得して削除
-    listEventsStartingIn(regKeys[0], regKeys[regKeys.length-1]).then(function(items) {
+    // ステップ1: 入力日の削除対象を取得して削除
+    listEventsOnDates(regKeys).then(function(items) {
       // シフト名に一致するものは常に削除。forced=trueなら外部予定も削除
       var toDelete = items.filter(function(e) {
         return forced || isShiftEvent(e, shiftNames);
@@ -119,4 +132,3 @@ function doMockRegister(keys) {
   showToast('登録しました（モック）');
 }
 
-function doSignIn(){ isAuthed=true; doRegister(); }

@@ -11,4 +11,6 @@
   }
 })();
 
+// 現在日時は冪等でないため、起動処理（最外側）で取得してドメインへ注入する
+initCalendarMonth(new Date());
 cursor=1; renderMonth(); updateNavBtns(); renderShiftBtns(); updateClearBtn();

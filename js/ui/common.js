@@ -16,3 +16,10 @@ function showToast(msg) {
   t.style.display = 'block';
   setTimeout(function() { t.style.display = 'none'; }, 1500);
 }
+
+// 予定名・シフト名をHTMLに埋め込む前にエスケープ
+function escapeHtml(str) {
+  return String(str).replace(/[&<>"']/g, function(c) {
+    return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c];
+  });
+}

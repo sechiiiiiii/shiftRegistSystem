@@ -1,6 +1,8 @@
 // UI: シフト種別の追加・編集モーダル（ドラムピッカー含む）
 
 var editingShiftId = null;
+var editingColorId = '7';     // 編集中の色番号
+var editingFollowIds = [];    // 編集中の「続けて入れる日」
 
 // ドラムピッカー定数
 var ITEM_H = 22;
@@ -61,7 +63,7 @@ function openAddModal() {
   editingShiftId = null;
   document.getElementById('modal-title').textContent = 'シフト種別を追加';
   document.getElementById('new-name').value = '';
-  document.getElementById('new-color').value = '#aed6f1';
+  selectColor('7'); setFollowIds([]);
   document.getElementById('modal-save-btn').textContent = '追加';
   document.getElementById('modal-delete-btn').style.display = 'none';
   document.getElementById('modal-err').textContent = '';
@@ -78,7 +80,7 @@ function openEditModal(id) {
   editingShiftId = id;
   document.getElementById('modal-title').textContent = 'シフト種別を編集';
   document.getElementById('new-name').value = s.name;
-  document.getElementById('new-color').value = s.color || '#aed6f1';
+  selectColor(s.colorId); setFollowIds(s.followIds);
   document.getElementById('modal-save-btn').textContent = '保存';
   document.getElementById('modal-delete-btn').style.display = '';
   document.getElementById('modal-err').textContent = '';
@@ -97,18 +99,77 @@ function saveShift() {
   var hasTime = document.getElementById('has-time').checked;
   var startVal = hasTime ? (getColValue('sh-col', HOURS) + ':' + getColValue('sm-col', MINS)) : null;
   var endVal   = hasTime ? (getColValue('eh-col', HOURS) + ':' + getColValue('em-col', MINS)) : null;
-  var color = document.getElementById('new-color').value;
+  var fields = { name: name, start: startVal, end: endVal, colorId: editingColorId, followIds: editingFollowIds.slice() };
   if (editingShiftId !== null) {
     var s = shifts.find(function(x) { return x.id === editingShiftId; });
-    if (s) { s.name = name; s.start = startVal; s.end = endVal; s.color = color; }
+    if (s) Object.assign(s, fields);
   } else {
-    shifts.push({ id: nextId++, name: name, start: startVal, end: endVal, color: color });
+    shifts.push(Object.assign({ id: nextId++ }, fields));
   }
   closeModal(); saveCookie(); renderShiftBtns(); renderMonth();
 }
 
 function deleteShift() {
   if (editingShiftId === null) return;
-  shifts = shifts.filter(function(x) { return x.id !== editingShiftId; });
+  var deletedId = editingShiftId;
+  shifts = shifts.filter(function(x) { return x.id !== deletedId; });
+  // 他の種別の「続けて入れる日」から消した種別を外す
+  shifts.forEach(function(x) { x.followIds = x.followIds.filter(function(id) { return id !== deletedId; }); });
   closeModal(); saveCookie(); renderShiftBtns(); renderMonth();
+}
+
+// --- 色選択 ---
+
+/**
+ * 色を選択状態にし、見本を描き直す
+ * @param {string} colorId - Google の色番号
+ */
+function selectColor(colorId) {
+  editingColorId = googleColor(colorId).id;
+  var html = '';
+  GOOGLE_EVENT_COLORS.forEach(function(c) {
+    var sel = c.id === editingColorId ? ' selected' : '';
+    html += '<button type="button" class="' + sel + '" style="background:' + c.hex + '" title="' + c.name + '" onclick="selectColor(\'' + c.id + '\')"></button>';
+  });
+  document.getElementById('color-swatches').innerHTML = html;
+  document.getElementById('color-name').textContent = googleColor(editingColorId).name;
+}
+
+// --- 続けて入れる日 ---
+
+/**
+ * 編集中の「続けて入れる日」を設定して描き直す
+ * @param {number[]} ids - シフト種別 id の並び
+ */
+function setFollowIds(ids) {
+  editingFollowIds = ids.filter(function(id) { return shifts.some(function(x) { return x.id === id; }); });
+  renderFollowList();
+}
+
+/** 「続けて入れる日」の一覧と追加用セレクトを描画する */
+function renderFollowList() {
+  var html = '';
+  editingFollowIds.forEach(function(id, i) {
+    var s = shifts.find(function(x) { return x.id === id; });
+    html += '<li><span class="follow-day">' + (i + 2) + '日目</span>'
+      + '<span class="follow-name" style="' + shiftStyle(s.name) + '">' + escapeHtml(s.name) + '</span>'
+      + '<button type="button" onclick="removeFollow(' + i + ')">削除</button></li>';
+  });
+  document.getElementById('follow-list').innerHTML = html;
+  var options = '<option value="">＋ ' + (editingFollowIds.length + 2) + '日目を追加</option>';
+  shifts.forEach(function(s) { options += '<option value="' + s.id + '">' + escapeHtml(s.name) + '</option>'; });
+  document.getElementById('follow-add').innerHTML = options;
+}
+
+/** セレクトで選んだ種別を末尾に追加する */
+function addFollow(select) {
+  if (!select.value) return;
+  editingFollowIds.push(Number(select.value));
+  renderFollowList();
+}
+
+/** i 番目（2日目が0）を外す */
+function removeFollow(i) {
+  editingFollowIds.splice(i, 1);
+  renderFollowList();
 }

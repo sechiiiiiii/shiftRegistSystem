@@ -1,13 +1,133 @@
 // ドメイン: ShiftType（シフト種別マスタ）
+// シフト種別 = { id, name, start, end, colorId, followIds }
+//   colorId   : Googleカレンダーの予定の色番号（'1'〜'11'）
+//   followIds : ボタン1回で翌日以降に続けて入れるシフト種別の id（順番どおり）
+
+// Googleカレンダーで予定に付けられる11色（番号は Calendar API の colorId）
+//   hex       : 今のGoogleカレンダー画面での見た目の色
+//   legacyHex : Calendar API が返す旧来の淡い色（旧データの自由色を移行するときの照合用）
+var GOOGLE_EVENT_COLORS = [
+  { id:'1',  name:'ラベンダー',   hex:'#7986cb', legacyHex:'#a4bdfc' },
+  { id:'2',  name:'セージ',       hex:'#33b679', legacyHex:'#7ae7bf' },
+  { id:'3',  name:'ブドウ',       hex:'#8e24aa', legacyHex:'#dbadff' },
+  { id:'4',  name:'フラミンゴ',   hex:'#e67c73', legacyHex:'#ff887c' },
+  { id:'5',  name:'バナナ',       hex:'#f6bf26', legacyHex:'#fbd75b' },
+  { id:'6',  name:'ミカン',       hex:'#f4511e', legacyHex:'#ffb878' },
+  { id:'7',  name:'ピーコック',   hex:'#039be5', legacyHex:'#46d6db' },
+  { id:'8',  name:'グラファイト', hex:'#616161', legacyHex:'#e1e1e1' },
+  { id:'9',  name:'ブルーベリー', hex:'#3f51b5', legacyHex:'#5484ed' },
+  { id:'10', name:'バジル',       hex:'#0b8043', legacyHex:'#51b749' },
+  { id:'11', name:'トマト',       hex:'#d50000', legacyHex:'#dc2127' },
+];
 
 var DEFAULT_SHIFTS = [
-  { id:1, name:'夜勤', start:'16:30', end:'09:00', color:'#a9cce3' },
-  { id:2, name:'明け', start:null, end:null, color:'#a9dfbf' },
-  { id:3, name:'早番', start:'08:00', end:'17:00', color:'#f9e79f' },
-  { id:4, name:'遅番', start:'12:00', end:'21:00', color:'#f0b27a' },
-  { id:5, name:'休み', start:null, end:null, color:'#d5d8dc' },
+  { id:1, name:'夜勤', start:'16:30', end:'09:00', colorId:'7', followIds:[2,5] },
+  { id:2, name:'明け', start:null, end:null, colorId:'2', followIds:[] },
+  { id:3, name:'早番', start:'08:00', end:'17:00', colorId:'5', followIds:[] },
+  { id:4, name:'遅番', start:'12:00', end:'21:00', colorId:'6', followIds:[] },
+  { id:5, name:'休み', start:null, end:null, colorId:'8', followIds:[] },
 ];
-var shifts = DEFAULT_SHIFTS.map(function(s){ return Object.assign({},s); });
+var shifts = DEFAULT_SHIFTS.map(function(s){ return Object.assign({}, s, { followIds: s.followIds.slice() }); });
 var nextId = 10;
 
-function colorMap(){ var m={}; shifts.forEach(function(s){ m[s.name]=s.color; }); return m; }
+/**
+ * colorId から Google の色定義を返す（不明な番号はグラファイト）
+ * 冪等性: あり
+ * @param {string} colorId - Calendar API の色番号
+ * @returns {{id:string,name:string,hex:string}}
+ */
+function googleColor(colorId) {
+  return GOOGLE_EVENT_COLORS.find(function(c){ return c.id === colorId; }) || GOOGLE_EVENT_COLORS[7];
+}
+
+/**
+ * '#rrggbb' に一番近い Google の色番号を返す（旧データの自由色を移行するため）
+ * 色味（色相）で比べ、彩度の低い色はグラファイトにする
+ * 冪等性: あり
+ * @param {string} hex - '#rrggbb'
+ * @returns {string} colorId
+ */
+function nearestColorId(hex) {
+  var target = hexToHueSat(hex || '#e1e1e1');
+  if (target.sat < 0.15) return '8';
+  var best = '8', bestDist = Infinity;
+  GOOGLE_EVENT_COLORS.forEach(function(c) {
+    if (c.id === '8') return;
+    // 旧データは淡い色が多いため、淡い旧来色の色相と比べる
+    var diff = Math.abs(hexToHueSat(c.legacyHex).hue - target.hue);
+    var dist = Math.min(diff, 360 - diff);  // 色相は円なので近い方の差
+    if (dist < bestDist) { bestDist = dist; best = c.id; }
+  });
+  return best;
+}
+
+/** '#rrggbb' → { hue: 0〜360, sat: 0〜1 }（HSL） */
+function hexToHueSat(hex) {
+  var c = hexToRgb(hex).map(function(v) { return v / 255; });
+  var max = Math.max.apply(null, c), min = Math.min.apply(null, c), d = max - min;
+  var light = (max + min) / 2;
+  var sat = d === 0 ? 0 : d / (1 - Math.abs(2 * light - 1));
+  var hue = 0;
+  if (d !== 0 && max === c[0]) hue = 60 * (((c[1] - c[2]) / d + 6) % 6);
+  else if (d !== 0 && max === c[1]) hue = 60 * ((c[2] - c[0]) / d + 2);
+  else if (d !== 0) hue = 60 * ((c[0] - c[1]) / d + 4);
+  return { hue: hue, sat: sat };
+}
+
+function hexToRgb(hex) {
+  var n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+/**
+ * 背景色の上で読みやすい文字色（黒 or 白）を返す
+ * 冪等性: あり
+ * @param {string} hex - 背景色 '#rrggbb'
+ * @returns {string} '#000' または '#fff'
+ */
+function readableTextColor(hex) {
+  var c = hexToRgb(hex);
+  // 人の目の感度に合わせた輝度（YIQ）で判定
+  return (c[0]*299 + c[1]*587 + c[2]*114) / 1000 >= 150 ? '#000' : '#fff';
+}
+
+/**
+ * 保存データを現在の形式にそろえる（旧形式の color → colorId、followIds の補完）
+ * 冪等性: あり（何度通しても同じ形になる）
+ * @param {Object} s - 保存されていたシフト種別
+ * @returns {Object} 現在の形式のシフト種別
+ */
+function normalizeShift(s) {
+  return {
+    id: s.id, name: s.name, start: s.start || null, end: s.end || null,
+    colorId: s.colorId || nearestColorId(s.color),
+    followIds: Array.isArray(s.followIds) ? s.followIds.slice() : [],
+  };
+}
+
+/**
+ * ボタン1回で入るシフト名の並び（1日目＋続けて入れる日）を返す
+ * 削除済みの種別は飛ばす
+ * 冪等性: あり
+ * @param {Object} shift - 押されたシフト種別
+ * @returns {string[]} 1日目から順のシフト名
+ */
+function shiftSequence(shift) {
+  var follows = shift.followIds.map(function(id) {
+    return shifts.find(function(x){ return x.id === id; });
+  }).filter(Boolean);
+  return [shift.name].concat(follows.map(function(x){ return x.name; }));
+}
+
+/**
+ * シフト名 → 表示用スタイル（背景色・文字色）の CSS 文字列
+ * 冪等性: あり（shifts が同じなら同じ結果）
+ * @param {string} name - シフト名
+ * @returns {string} 例 'background:#039be5;color:#fff;'。該当なしは ''
+ */
+function shiftStyle(name) {
+  var s = shifts.find(function(x){ return x.name === name; });
+  if (!s) return '';
+  var hex = googleColor(s.colorId).hex;
+  return 'background:' + hex + ';color:' + readableTextColor(hex) + ';';
+}

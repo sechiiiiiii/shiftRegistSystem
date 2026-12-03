@@ -55,11 +55,14 @@
   <div id="modal" onclick="event.stopPropagation()">
     <h3 id="modal-title">シフト種別を追加</h3>
 
-    <!-- シフト名 + 色 -->
+    <!-- シフト名 -->
     <div class="name-color-row">
-      <input type="color" id="new-color" value="#aed6f1">
       <input id="new-name" type="text" placeholder="例：夜勤" maxlength="4">
     </div>
+
+    <!-- 色（Googleカレンダーの11色から選択） -->
+    <div class="modal-label">色（Googleカレンダーの色）<span id="color-name"></span></div>
+    <div id="color-swatches" class="color-swatches"></div>
 
     <!-- 時間トグル -->
     <label class="time-toggle-row">
@@ -89,6 +92,11 @@
       </div>
     </div>
 
+    <!-- 続けて入れる日（ボタン1回で翌日以降も入力） -->
+    <div class="modal-label">続けて入れる日</div>
+    <ol id="follow-list" class="follow-list"></ol>
+    <select id="follow-add" onchange="addFollow(this)"></select>
+
     <div id="modal-err"></div>
     <div class="modal-btns">
       <button id="modal-save-btn" onclick="saveShift()">追加</button>
@@ -109,7 +117,7 @@
     <h3>使い方</h3>
     <ul>
       <li>日付をタップ → カーソル移動</li>
-      <li>シフトボタンをタップ → 入力</li>
+      <li>シフトボタンをタップ → 入力（「夜勤→明け→休み」のボタンは3日分まとめて入力）</li>
       <li>シフトボタンを長押し → 編集</li>
       <li>クリアボタン → 直前の入力を取り消す</li>
       <li>「+ 追加」でシフト種別を追加できます</li>

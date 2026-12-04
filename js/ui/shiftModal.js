@@ -8,6 +8,9 @@ var editingFollowIds = [];    // 編集中の「続けて入れる日」
 var ITEM_H = 22;
 var HOURS = [];
 for (var _h = 0; _h < 24; _h++) HOURS.push(pad(_h));
+// 時の先頭に「--」（時刻なし）を置く。時刻なしのシフトはカレンダーに登録しない
+var NO_TIME = '--';
+var HOUR_CHOICES = [NO_TIME].concat(HOURS);
 var MINS = ['00','05','10','15','20','25','30','35','40','45','50','55'];
 
 // --- ドラムピッカー ---
@@ -40,22 +43,33 @@ function nearestMin(minStr) {
   return pad(r);
 }
 
+/**
+ * 時刻ピッカーを初期化する（start/end が null なら「--」を選択）
+ * @param {?string} start - 'HH:MM' または null
+ * @param {?string} end - 'HH:MM' または null
+ */
 function setupTimePickers(start, end) {
-  var sh = start ? start.split(':')[0] : '09';
-  var sm = start ? nearestMin(start.split(':')[1]) : '00';
-  var eh = end ? end.split(':')[0] : '17';
-  var em = end ? nearestMin(end.split(':')[1]) : '00';
-  buildPickerCol('sh-col', HOURS, sh);
-  buildPickerCol('sm-col', MINS, sm);
-  buildPickerCol('eh-col', HOURS, eh);
-  buildPickerCol('em-col', MINS, em);
+  buildPickerCol('sh-col', HOUR_CHOICES, start ? start.split(':')[0] : NO_TIME);
+  buildPickerCol('sm-col', MINS, start ? nearestMin(start.split(':')[1]) : '00');
+  buildPickerCol('eh-col', HOUR_CHOICES, end ? end.split(':')[0] : NO_TIME);
+  buildPickerCol('em-col', MINS, end ? nearestMin(end.split(':')[1]) : '00');
 }
 
-function toggleTimePickers() {
-  var checked = document.getElementById('has-time').checked;
-  var wrap = document.getElementById('time-pickers-wrap');
-  wrap.style.display = checked ? 'flex' : 'none';
-  if (checked) setupTimePickers('09:00', '17:00');
+/**
+ * ピッカーの時刻を 'HH:MM' で返す（時が「--」なら null）
+ * @param {string} hourColId - 時の列 id
+ * @param {string} minColId - 分の列 id
+ * @returns {?string}
+ */
+function readPickerTime(hourColId, minColId) {
+  var h = getColValue(hourColId, HOUR_CHOICES);
+  return h === NO_TIME ? null : h + ':' + getColValue(minColId, MINS);
+}
+
+/** 時刻欄（見出し＋ピッカー）の表示・非表示を切り替える */
+function setTimeSectionVisible(visible) {
+  document.getElementById('time-label').style.display = visible ? '' : 'none';
+  document.getElementById('time-pickers-wrap').style.display = visible ? '' : 'none';
 }
 
 // --- モーダル ---
@@ -66,9 +80,8 @@ function openAddModal() {
   selectColor('7'); setFollowIds([]);
   document.getElementById('modal-save-btn').textContent = '追加';
   document.getElementById('modal-delete-btn').style.display = 'none';
+  setTimeSectionVisible(true);
   document.getElementById('modal-err').textContent = '';
-  document.getElementById('has-time').checked = true;
-  document.getElementById('time-pickers-wrap').style.display = 'flex';
   document.getElementById('modal-overlay').classList.add('open');
   setupTimePickers('09:00', '17:00');
   setTimeout(function() { document.getElementById('new-name').focus(); }, 100);
@@ -82,13 +95,12 @@ function openEditModal(id) {
   document.getElementById('new-name').value = s.name;
   selectColor(s.colorId); setFollowIds(s.followIds);
   document.getElementById('modal-save-btn').textContent = '保存';
-  document.getElementById('modal-delete-btn').style.display = '';
+  // 「休み」は削除不可・時刻なし固定なので、削除ボタンと時刻欄を隠す
+  document.getElementById('modal-delete-btn').style.display = s.isDayOff ? 'none' : '';
+  setTimeSectionVisible(!s.isDayOff);
   document.getElementById('modal-err').textContent = '';
-  var hasTime = !!s.start;
-  document.getElementById('has-time').checked = hasTime;
-  document.getElementById('time-pickers-wrap').style.display = hasTime ? 'flex' : 'none';
   document.getElementById('modal-overlay').classList.add('open');
-  if (hasTime) setupTimePickers(s.start, s.end);
+  setupTimePickers(s.start, s.end);
 }
 
 function closeModal() { document.getElementById('modal-overlay').classList.remove('open'); }
@@ -96,13 +108,16 @@ function closeModal() { document.getElementById('modal-overlay').classList.remov
 function saveShift() {
   var name = document.getElementById('new-name').value.trim();
   if (!name) { document.getElementById('modal-err').textContent = '名前を入力してください'; return; }
-  var hasTime = document.getElementById('has-time').checked;
-  var startVal = hasTime ? (getColValue('sh-col', HOURS) + ':' + getColValue('sm-col', MINS)) : null;
-  var endVal   = hasTime ? (getColValue('eh-col', HOURS) + ':' + getColValue('em-col', MINS)) : null;
+  var editing = shifts.find(function(x) { return x.id === editingShiftId; });
+  var isDayOff = !!(editing && editing.isDayOff);
+  // 「休み」は時刻なし固定（カレンダーに登録しない）
+  var startVal = isDayOff ? null : readPickerTime('sh-col', 'sm-col');
+  var endVal   = isDayOff ? null : readPickerTime('eh-col', 'em-col');
+  // 片方だけ時刻ありだと予定の長さが決まらないため、両方そろえてもらう
+  if (!startVal !== !endVal) { document.getElementById('modal-err').textContent = '開始と終了は両方とも時刻にするか、両方とも「--」にしてください'; return; }
   var fields = { name: name, start: startVal, end: endVal, colorId: editingColorId, followIds: editingFollowIds.slice() };
-  if (editingShiftId !== null) {
-    var s = shifts.find(function(x) { return x.id === editingShiftId; });
-    if (s) Object.assign(s, fields);
+  if (editing) {
+    Object.assign(editing, fields);
   } else {
     shifts.push(Object.assign({ id: nextId++ }, fields));
   }
@@ -111,6 +126,8 @@ function saveShift() {
 
 function deleteShift() {
   if (editingShiftId === null) return;
+  var target = shifts.find(function(x) { return x.id === editingShiftId; });
+  if (target && target.isDayOff) return;  // 「休み」は消せない
   var deletedId = editingShiftId;
   shifts = shifts.filter(function(x) { return x.id !== deletedId; });
   // 他の種別の「続けて入れる日」から消した種別を外す

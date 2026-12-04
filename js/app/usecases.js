@@ -73,27 +73,34 @@ function buildEventResource(dateKey, shiftName) {
 }
 
 /**
- * シフト種別の時間設定 → 予定の start / end
+ * シフト種別の時間設定 → 予定の start / end（日跨ぎは翌日終了）
+ * 時刻なしのシフトは登録対象外なので、ここには来ない前提
  * 冪等性: あり
  * @param {string} dateKey - 'YYYY-MM-DD'
- * @param {Object} shift - シフト種別
+ * @param {Object} shift - 時刻ありのシフト種別
  * @returns {{start:Object,end:Object}}
  */
 function buildEventTime(dateKey, shift) {
-  if (shift.start && shift.end) {
-    var startDt = new Date(dateKey + 'T' + shift.start + ':00+09:00');
-    var endDt   = new Date(dateKey + 'T' + shift.end   + ':00+09:00');
-    if (endDt <= startDt) endDt.setDate(endDt.getDate() + 1); // 日跨ぎ
-    return {
-      start: { dateTime: startDt.toISOString(), timeZone: 'Asia/Tokyo' },
-      end:   { dateTime: endDt.toISOString(),   timeZone: 'Asia/Tokyo' },
-    };
-  }
-  // 時間なし → 終日予定（end は翌日）
+  var startDt = new Date(dateKey + 'T' + shift.start + ':00+09:00');
+  var endDt   = new Date(dateKey + 'T' + shift.end   + ':00+09:00');
+  if (endDt <= startDt) endDt.setDate(endDt.getDate() + 1); // 日跨ぎ
   return {
-    start: { date: dateKey },
-    end:   { date: addDaysKey(dateKey, 1) },
+    start: { dateTime: startDt.toISOString(), timeZone: 'Asia/Tokyo' },
+    end:   { dateTime: endDt.toISOString(),   timeZone: 'Asia/Tokyo' },
   };
+}
+
+/**
+ * 入力日のうち、カレンダーに登録するもの（時刻ありのシフト）だけを返す
+ * 冪等性: あり（entries・shifts が同じなら同じ結果）
+ * @param {string[]} keys - 入力した日付
+ * @returns {string[]}
+ */
+function keysToInsert(keys) {
+  return keys.filter(function(k) {
+    var shift = shifts.find(function(s) { return s.name === entries[k]; });
+    return !!(shift && shift.start && shift.end);
+  });
 }
 
 // 実際のカレンダー書き込み（forced=trueは外部予定も含めて削除）
@@ -118,10 +125,10 @@ function registerEvents(forced, keys) {
         return deleteEvent(e.id);
       });
     }).then(function() {
-      // ステップ2: 新規挿入
-      var done = 0;
-      return runSequentially(regKeys, function(k) {
-        showStatus('シフトを登録中... (' + (++done) + '/' + regKeys.length + ')');
+      // ステップ2: 新規挿入（時刻なしのシフトは登録しない。上で既存分は削除済み）
+      var insertKeys = keysToInsert(regKeys), done = 0;
+      return runSequentially(insertKeys, function(k) {
+        showStatus('シフトを登録中... (' + (++done) + '/' + insertKeys.length + ')');
         return insertEvent(buildEventResource(k, entries[k]));
       });
     }).then(function() {

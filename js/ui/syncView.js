@@ -18,7 +18,8 @@ function showWarningScreen(keys, foreignEvents) {
   keys.forEach(function(k) {
     var d = new Date(k), dow = ['日','月','火','水','木','金','土'][d.getDay()];
     var sn = entries[k], bg = shiftStyle(sn);
-    html += '<tr><td>'+(d.getMonth()+1)+'/'+(d.getDate())+'（'+dow+'）</td><td style="'+bg+'">'+sn+'</td></tr>';
+    var note = keysToInsert([k]).length ? '' : '（登録しない）';
+    html += '<tr><td>'+(d.getMonth()+1)+'/'+(d.getDate())+'（'+dow+'）</td><td style="'+bg+'">'+escapeHtml(sn)+note+'</td></tr>';
   });
   document.getElementById('confirm-table').innerHTML = html;
   goTo('s03');

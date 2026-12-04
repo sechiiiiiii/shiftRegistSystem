@@ -3,6 +3,7 @@
 var tokenClient = null, gapiInited = false, gisInited = false;
 var gapiInitError = null;   // gapi 初期化に失敗したときのエラー
 var tokenExpiresAt = 0;     // アクセストークンの有効期限（ミリ秒）
+var shiftCalendarId = null; // 登録先「シフト」カレンダーの id（ensureShiftCalendar で確定）
 
 function gapiLoaded() {
   gapi.load('client', function() {
@@ -39,6 +40,12 @@ function authorize(callback) {
 
   tokenClient.callback = function(resp) {
     if (resp.error) { showStatus(null); alert('認証に失敗しました: ' + resp.error); return; }
+    // 同意画面で一部の権限のチェックを外されると、カレンダーの検索・作成ができないため止める
+    if (!google.accounts.oauth2.hasGrantedAllScopes.apply(null, [resp].concat(SCOPES.split(' ')))) {
+      showStatus(null);
+      alert('カレンダーの権限がすべて許可されませんでした。\nもう一度「登録する」を押し、同意画面ですべての項目にチェックを入れてください。');
+      return;
+    }
     gapi.client.setToken({ access_token: resp.access_token });
     tokenExpiresAt = Date.now() + (Number(resp.expires_in) || 3600) * 1000;
     callback();
@@ -65,7 +72,7 @@ function listEventsStartingIn(firstKey, lastKey) {
   var items = [];
   function page(pageToken) {
     return gapi.client.calendar.events.list({
-      calendarId: CALENDAR_ID,
+      calendarId: shiftCalendarId,
       timeMin: toISO(firstKey, '00:00'),
       timeMax: toISO(lastKey, '23:59'),
       singleEvents: true,
@@ -84,11 +91,59 @@ function listEventsStartingIn(firstKey, lastKey) {
 }
 
 function deleteEvent(eventId) {
-  return gapi.client.calendar.events.delete({ calendarId: CALENDAR_ID, eventId: eventId });
+  return gapi.client.calendar.events.delete({ calendarId: shiftCalendarId, eventId: eventId });
 }
 
 function insertEvent(resource) {
-  return gapi.client.calendar.events.insert({ calendarId: CALENDAR_ID, resource: resource });
+  return gapi.client.calendar.events.insert({ calendarId: shiftCalendarId, resource: resource });
+}
+
+/**
+ * 登録先の「シフト」カレンダーを用意し、その id を返す
+ * 書き込み可能な同名カレンダーがあればそれを使い、無ければ新しく作る。結果はページを開いている間覚えておく
+ * 冪等性: あり（2回目以降は同じ id を返し、カレンダーを重複して作らない）
+ * @returns {Promise<string>} カレンダー id
+ */
+function ensureShiftCalendar() {
+  if (shiftCalendarId) return Promise.resolve(shiftCalendarId);
+  return findWritableCalendarByName(SHIFT_CALENDAR_NAME).then(function(id) {
+    return id || createCalendar(SHIFT_CALENDAR_NAME);
+  }).then(function(id) {
+    shiftCalendarId = id;
+    return id;
+  });
+}
+
+/**
+ * 書き込み可能なカレンダーから名前が一致するものを探す（ページング対応）
+ * 自分だけの表示名（summaryOverride）を付けている場合はそちらで比べる
+ * 冪等性: あり
+ * @param {string} name - カレンダー名
+ * @returns {Promise<?string>} 見つかったカレンダー id。無ければ null
+ */
+function findWritableCalendarByName(name) {
+  function page(pageToken) {
+    return gapi.client.calendar.calendarList.list({
+      minAccessRole: 'writer', maxResults: 250, pageToken: pageToken,
+    }).then(function(res) {
+      var hit = (res.result.items || []).find(function(c) { return (c.summaryOverride || c.summary) === name; });
+      if (hit) return hit.id;
+      return res.result.nextPageToken ? page(res.result.nextPageToken) : null;
+    });
+  }
+  return page(undefined);
+}
+
+/**
+ * 新しいカレンダーを作る
+ * 冪等性: なし（呼ぶたびに作られるので、ensureShiftCalendar からだけ呼ぶ）
+ * @param {string} name - カレンダー名
+ * @returns {Promise<string>} 作ったカレンダーの id
+ */
+function createCalendar(name) {
+  return gapi.client.calendar.calendars.insert({
+    resource: { summary: name, timeZone: 'Asia/Tokyo' },
+  }).then(function(res) { return res.result.id; });
 }
 
 // 非同期処理を1件ずつ順番に実行（同時に大量リクエストするとレート制限に掛かるため）

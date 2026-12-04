@@ -23,7 +23,7 @@ function doRegister() {
   }
 
   authorize(function() {
-    showStatus('カレンダーを確認中...');
+    showStatus('「' + SHIFT_CALENDAR_NAME + '」カレンダーを確認中...');
     fetchForeignEvents(keys, function(foreignEvents) {
       showStatus(null);
       if (foreignEvents.length > 0) {
@@ -51,14 +51,16 @@ function listEventsOnDates(keys) {
 // 入力日の「シフト名以外」の予定を返す
 function fetchForeignEvents(keys, callback) {
   var shiftNames = shifts.map(function(s) { return s.name; });
-  listEventsOnDates(keys).then(function(items) {
+  ensureShiftCalendar().then(function() {
+    return listEventsOnDates(keys);
+  }).then(function(items) {
     var foreign = items.filter(function(e) {
       return !isShiftEvent(e, shiftNames);
     });
     callback(foreign);
   }).catch(function(err) {
     showStatus(null);
-    alert('予定の取得に失敗しました: ' + apiErrorMessage(err));
+    alert('カレンダーの確認に失敗しました: ' + apiErrorMessage(err));
   });
 }
 
@@ -113,8 +115,10 @@ function registerEvents(forced, keys) {
     var shiftNames = shifts.map(function(s) { return s.name; });
     showStatus('既存の予定を確認中...');
 
-    // ステップ1: 入力日の削除対象を取得して削除
-    listEventsOnDates(regKeys).then(function(items) {
+    // ステップ1: 入力日の削除対象を取得して削除（登録先カレンダーは確認済みでも念のため用意する）
+    ensureShiftCalendar().then(function() {
+      return listEventsOnDates(regKeys);
+    }).then(function(items) {
       // シフト名に一致するものは常に削除。forced=trueなら外部予定も削除
       var toDelete = items.filter(function(e) {
         return forced || isShiftEvent(e, shiftNames);
@@ -135,7 +139,7 @@ function registerEvents(forced, keys) {
       showStatus(null);
       entries = {}; pendingRegisterKeys = null; cursor = 1;
       renderMonth(); updateClearBtn(); updateConfirmBtn(); goTo('s02');
-      showToast('登録しました');
+      showToast('「' + SHIFT_CALENDAR_NAME + '」カレンダーに登録しました');
     }).catch(function(err) {
       showStatus(null);
       console.error(err);

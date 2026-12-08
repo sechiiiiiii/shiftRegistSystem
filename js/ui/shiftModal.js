@@ -2,7 +2,6 @@
 
 var editingShiftId = null;
 var editingColorId = '7';     // 編集中の色番号
-var editingFollowIds = [];    // 編集中の「続けて入れる日」
 
 // ドラムピッカー定数
 var ITEM_H = 22;
@@ -77,7 +76,7 @@ function openAddModal() {
   editingShiftId = null;
   document.getElementById('modal-title').textContent = 'シフト種別を追加';
   document.getElementById('new-name').value = '';
-  selectColor('7'); setFollowIds([]);
+  selectColor('7');
   document.getElementById('modal-save-btn').textContent = '追加';
   document.getElementById('modal-delete-btn').style.display = 'none';
   setTimeSectionVisible(true);
@@ -93,7 +92,7 @@ function openEditModal(id) {
   editingShiftId = id;
   document.getElementById('modal-title').textContent = 'シフト種別を編集';
   document.getElementById('new-name').value = s.name;
-  selectColor(s.colorId); setFollowIds(s.followIds);
+  selectColor(s.colorId);
   document.getElementById('modal-save-btn').textContent = '保存';
   // 「休み」は削除不可・時刻なし固定なので、削除ボタンと時刻欄を隠す
   document.getElementById('modal-delete-btn').style.display = s.isDayOff ? 'none' : '';
@@ -115,11 +114,14 @@ function saveShift() {
   var endVal   = isDayOff ? null : readPickerTime('eh-col', 'em-col');
   // 片方だけ時刻ありだと予定の長さが決まらないため、両方そろえてもらう
   if (!startVal !== !endVal) { document.getElementById('modal-err').textContent = '開始と終了は両方とも時刻にするか、両方とも「--」にしてください'; return; }
-  var fields = { name: name, start: startVal, end: endVal, colorId: editingColorId, followIds: editingFollowIds.slice() };
+  var fields = { name: name, start: startVal, end: endVal, colorId: editingColorId };
   if (editing) {
+    // 日またぎかどうかが変わると (始)(終) の対が成り立たなくなるため、その種別の入力を消す
+    var wasOvernight = isOvernight(editing);
     Object.assign(editing, fields);
+    if (wasOvernight !== isOvernight(editing)) { removeEntriesOfShift(editing.id); updateClearBtn(); updateConfirmBtn(); }
   } else {
-    shifts.push(Object.assign({ id: nextId++ }, fields));
+    shifts.push(Object.assign({ id: nextId++, isDayOff: false }, fields));
   }
   closeModal(); saveCookie(); renderShiftBtns(); renderMonth();
 }
@@ -130,8 +132,8 @@ function deleteShift() {
   if (target && target.isDayOff) return;  // 「休み」は消せない
   var deletedId = editingShiftId;
   shifts = shifts.filter(function(x) { return x.id !== deletedId; });
-  // 他の種別の「続けて入れる日」から消した種別を外す
-  shifts.forEach(function(x) { x.followIds = x.followIds.filter(function(id) { return id !== deletedId; }); });
+  // 消した種別の入力も消す（表示できなくなるため）
+  removeEntriesOfShift(deletedId); updateClearBtn(); updateConfirmBtn();
   closeModal(); saveCookie(); renderShiftBtns(); renderMonth();
 }
 
@@ -150,43 +152,4 @@ function selectColor(colorId) {
   });
   document.getElementById('color-swatches').innerHTML = html;
   document.getElementById('color-name').textContent = googleColor(editingColorId).name;
-}
-
-// --- 続けて入れる日 ---
-
-/**
- * 編集中の「続けて入れる日」を設定して描き直す
- * @param {number[]} ids - シフト種別 id の並び
- */
-function setFollowIds(ids) {
-  editingFollowIds = ids.filter(function(id) { return shifts.some(function(x) { return x.id === id; }); });
-  renderFollowList();
-}
-
-/** 「続けて入れる日」の一覧と追加用セレクトを描画する */
-function renderFollowList() {
-  var html = '';
-  editingFollowIds.forEach(function(id, i) {
-    var s = shifts.find(function(x) { return x.id === id; });
-    html += '<li><span class="follow-day">' + (i + 2) + '日目</span>'
-      + '<span class="follow-name" style="' + shiftStyle(s.name) + '">' + escapeHtml(s.name) + '</span>'
-      + '<button type="button" onclick="removeFollow(' + i + ')">削除</button></li>';
-  });
-  document.getElementById('follow-list').innerHTML = html;
-  var options = '<option value="">＋ ' + (editingFollowIds.length + 2) + '日目を追加</option>';
-  shifts.forEach(function(s) { options += '<option value="' + s.id + '">' + escapeHtml(s.name) + '</option>'; });
-  document.getElementById('follow-add').innerHTML = options;
-}
-
-/** セレクトで選んだ種別を末尾に追加する */
-function addFollow(select) {
-  if (!select.value) return;
-  editingFollowIds.push(Number(select.value));
-  renderFollowList();
-}
-
-/** i 番目（2日目が0）を外す */
-function removeFollow(i) {
-  editingFollowIds.splice(i, 1);
-  renderFollowList();
 }

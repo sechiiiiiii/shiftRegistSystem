@@ -27,10 +27,10 @@ function renderMonth(){
   var html='';
   for(var i=0;i<first;i++) html+='<div class="cal-cell empty"><div class="day-top"></div><div class="day-sep"></div><div class="day-bottom"></div></div>';
   for(var d=1;d<=last;d++){
-    var k=dateKey(d), sn=entries[k]||'', style=sn?shiftStyle(sn):'', sel=cursor===d?'selected':'';
+    var k=dateKey(d), label=escapeHtml(entryLabel(entries[k])), style=shiftStyle(entryShift(entries[k])), sel=cursor===d?'selected':'';
     html+='<div class="cal-cell '+sel+'" onclick="setCursor('+d+')">';
     html+='<div class="day-top">'+d+'</div><div class="day-sep"></div>';
-    html+='<div class="day-bottom" style="'+style+'">'+sn+'</div></div>';
+    html+='<div class="day-bottom" style="'+style+'">'+label+'</div></div>';
   }
   document.getElementById('cal').innerHTML=html;
 }
@@ -39,19 +39,35 @@ function setCursor(d){ cursor=d; renderMonth(); updateClearBtn(); }
 
 function updateClearBtn(){
   var btn=document.getElementById('clear-btn');
-  if(!cursor){ btn.textContent='クリア'; btn.dataset.mode=''; return; }
-  var curHas=!!entries[dateKey(cursor)];
-  if(curHas){ btn.textContent=month+'月'+cursor+'日をクリアする'; btn.dataset.mode='cur'; }
-  else if(cursor>1&&entries[dateKey(cursor-1)]){ btn.textContent=month+'月'+(cursor-1)+'日をクリアする'; btn.dataset.mode='prev'; }
-  else { btn.textContent='クリア'; btn.dataset.mode=''; }
+  var curKey=cursor?dateKey(cursor):null, prevKey=cursor>1?dateKey(cursor-1):null;
+  var mode=(curKey&&entries[curKey])?'cur':(prevKey&&entries[prevKey])?'prev':'';
+  btn.dataset.mode=mode;
+  // 日またぎシフトは2日まとめて消えるので、ボタンにも両方の日付を出す
+  btn.textContent=mode ? clearLabel(pairedKeys(mode==='cur'?curKey:prevKey)) : 'クリア';
 }
 
+/**
+ * 消える日付からボタン文言を作る（例: 12月10日〜11日をクリアする）
+ * @param {string[]} keys - 消える日付（昇順、1〜2件）
+ * @returns {string}
+ */
+function clearLabel(keys){
+  var f=keys[0].split('-').map(Number), t=keys[keys.length-1].split('-').map(Number);
+  var range=f[1]+'月'+f[2]+'日';
+  if(keys.length>1) range+='〜'+(t[1]!==f[1]?t[1]+'月':'')+t[2]+'日';
+  return range+'をクリアする';
+}
+
+/**
+ * クリアボタン: カーソル日（無ければ前日）の入力を消す
+ * 日またぎシフトは対の日も一緒に消え、カーソルは消した最初の日へ移る
+ */
 function clearEntry(){
   var mode=document.getElementById('clear-btn').dataset.mode;
-  if(mode==='prev'){ delete entries[dateKey(cursor-1)]; cursor=cursor-1; }
-  else if(mode==='cur'){ delete entries[dateKey(cursor)]; }
-  else return;
-  renderMonth(); updateClearBtn(); updateConfirmBtn();
+  if(mode!=='prev' && mode!=='cur') return;
+  var key=dateKey(mode==='prev' ? cursor-1 : cursor);
+  var removed=removeEntryAt(key);
+  moveCursorTo(removed[0]); updateConfirmBtn();
 }
 
 function addLongPress(el, onTap, onLong){
@@ -68,10 +84,7 @@ function renderShiftBtns(){
   shifts.forEach(function(s){
     var b=document.createElement('button');
     b.textContent=s.name;
-    b.style.cssText=shiftStyle(s.name);
-    // 続けて入る日があるボタンは「夜勤→明け→休み」のように並びを表示する
-    var seq=shiftSequence(s);
-    if(seq.length>1){ b.textContent=seq.join('→'); b.title=seq.join(' → '); }
+    b.style.cssText=shiftStyle(s);
     addLongPress(b, function(){ applyShift(s); }, function(){ openEditModal(s.id); });
     c.appendChild(b);
   });
@@ -82,15 +95,14 @@ function renderShiftBtns(){
 }
 
 /**
- * カーソル日から、押したシフト（＋続けて入れる日）を入力し、次の未入力日へ進む
- * 既に入力がある日は上書きする（ボタンを押した＝その並びで入れたい意図のため）
+ * カーソル日から押したシフトを入力し（日またぎなら2日分）、次の未入力日へ進む
+ * 既に入力がある日は上書きする（ボタンを押した＝そのシフトを入れたい意図のため）
  * @param {Object} shift - 押されたシフト種別
  */
 function applyShift(shift){
   if(!cursor) return;
-  var startKey=dateKey(cursor), names=shiftSequence(shift);
-  Object.assign(entries, buildSequenceEntries(startKey, names));
-  moveCursorTo(nextEmptyKey(addDaysKey(startKey, names.length)));
+  var afterKey=placeShift(dateKey(cursor), shift);
+  moveCursorTo(nextEmptyKey(afterKey));
   updateConfirmBtn();
 }
 

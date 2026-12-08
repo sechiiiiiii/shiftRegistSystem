@@ -1,6 +1,7 @@
 // アプリケーション層: カレンダー登録ユースケース
 
 var pendingRegisterKeys = null;
+var LEGACY_SHIFT_NAMES = ['明け'];  // 廃止したシフト種別の予定名
 
 // S-02 登録ボタン → メインエントリ
 function doRegister() {
@@ -48,9 +49,19 @@ function listEventsOnDates(keys) {
   });
 }
 
+/**
+ * このアプリが登録した予定とみなす名前の一覧
+ * 廃止した「明け」（以前は終日予定で登録していた）も含め、登録し直すときに古い予定が消えるようにする
+ * 冪等性: あり（shifts が同じなら同じ結果）
+ * @returns {string[]}
+ */
+function shiftEventNames() {
+  return shifts.map(function(s) { return s.name; }).concat(LEGACY_SHIFT_NAMES);
+}
+
 // 入力日の「シフト名以外」の予定を返す
 function fetchForeignEvents(keys, callback) {
-  var shiftNames = shifts.map(function(s) { return s.name; });
+  var shiftNames = shiftEventNames();
   ensureShiftCalendar().then(function() {
     return listEventsOnDates(keys);
   }).then(function(items) {
@@ -65,10 +76,11 @@ function fetchForeignEvents(keys, callback) {
 }
 
 // シフト1日分 → Calendar API のイベントリソース
-function buildEventResource(dateKey, shiftName) {
-  var shift = shifts.find(function(s) { return s.name === shiftName; }) || {};
+function buildEventResource(dateKey, entry) {
+  var shift = entryShift(entry);
   var resource = buildEventTime(dateKey, shift);
-  resource.summary = shiftName;
+  // 日またぎシフトも予定名は種別名のみ（(始)(終) は画面表示用）
+  resource.summary = shift.name;
   // シフト種別に設定した Google の色で登録する
   if (shift.colorId) resource.colorId = shift.colorId;
   return resource;
@@ -93,15 +105,16 @@ function buildEventTime(dateKey, shift) {
 }
 
 /**
- * 入力日のうち、カレンダーに登録するもの（時刻ありのシフト）だけを返す
+ * 入力日のうち、カレンダーに登録するもの（時刻ありのシフトの開始日）だけを返す
+ * 日またぎシフトの2日目は、開始日の予定（翌日終了）に含まれるので登録しない
  * 冪等性: あり（entries・shifts が同じなら同じ結果）
  * @param {string[]} keys - 入力した日付
  * @returns {string[]}
  */
 function keysToInsert(keys) {
   return keys.filter(function(k) {
-    var shift = shifts.find(function(s) { return s.name === entries[k]; });
-    return !!(shift && shift.start && shift.end);
+    var entry = entries[k], shift = entryShift(entry);
+    return !!(shift && shift.start && shift.end && !entry.isEnd);
   });
 }
 
@@ -112,7 +125,7 @@ function registerEvents(forced, keys) {
 
   // S-03 から来た場合などトークン切れに備えて再確認
   authorize(function() {
-    var shiftNames = shifts.map(function(s) { return s.name; });
+    var shiftNames = shiftEventNames();
     showStatus('既存の予定を確認中...');
 
     // ステップ1: 入力日の削除対象を取得して削除（登録先カレンダーは確認済みでも念のため用意する）

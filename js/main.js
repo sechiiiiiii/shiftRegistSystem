@@ -5,8 +5,8 @@
   var saved = loadCookie();
   if (saved && saved.length) {
     nextId = saved.reduce(function(mx, s) { return Math.max(mx, (s.id||0)+1); }, 10);
-    shifts = ensureDayOff(saved.map(normalizeShift), nextId);
-    if (shifts.length > saved.length) nextId++;
+    shifts = ensureDayOff(removeLegacyAke(saved.map(normalizeShift)), nextId);
+    if (shifts.some(function(s) { return s.id === nextId; })) nextId++;  // 休みを追加した場合
   } else {
     document.getElementById('tips-overlay').classList.add('open');
   }

@@ -1,7 +1,8 @@
 // ドメイン: ShiftType（シフト種別マスタ）
-// シフト種別 = { id, name, start, end, colorId, followIds }
+// シフト種別 = { id, name, start, end, colorId, isDayOff }
+//   start/end : 'HH:MM'。終了が開始以前なら「日またぎシフト」（例：夜勤 18:00〜09:00）
+//               日またぎシフトは画面上で2日分（名前(始)・名前(終)）を使い、カレンダーには1件で登録する
 //   colorId   : Googleカレンダーの予定の色番号（'1'〜'11'）
-//   followIds : ボタン1回で翌日以降に続けて入れるシフト種別の id（順番どおり）
 //   isDayOff  : 「休み」の特別な種別。削除できず、時刻なし（カレンダーに登録しない）
 
 // Googleカレンダーで予定に付けられる11色（番号は Calendar API の colorId）
@@ -22,13 +23,12 @@ var GOOGLE_EVENT_COLORS = [
 ];
 
 var DEFAULT_SHIFTS = [
-  { id:1, name:'夜勤', start:'16:30', end:'09:00', colorId:'7', followIds:[2,5] },
-  { id:2, name:'明け', start:null, end:null, colorId:'2', followIds:[] },
-  { id:3, name:'早番', start:'08:00', end:'17:00', colorId:'5', followIds:[] },
-  { id:4, name:'遅番', start:'12:00', end:'21:00', colorId:'6', followIds:[] },
-  { id:5, name:'休み', start:null, end:null, colorId:'8', followIds:[], isDayOff:true },
+  { id:1, name:'夜勤', start:'18:00', end:'09:00', colorId:'7', isDayOff:false },
+  { id:3, name:'早番', start:'08:00', end:'17:00', colorId:'5', isDayOff:false },
+  { id:4, name:'遅番', start:'12:00', end:'21:00', colorId:'6', isDayOff:false },
+  { id:5, name:'休み', start:null, end:null, colorId:'8', isDayOff:true },
 ];
-var shifts = DEFAULT_SHIFTS.map(function(s){ return Object.assign({}, s, { followIds: s.followIds.slice() }); });
+var shifts = DEFAULT_SHIFTS.map(function(s){ return Object.assign({}, s); });
 var nextId = 10;
 
 /**
@@ -93,7 +93,7 @@ function readableTextColor(hex) {
 }
 
 /**
- * 保存データを現在の形式にそろえる（旧形式の color → colorId、followIds の補完）
+ * 保存データを現在の形式にそろえる（旧形式の color → colorId。廃止した followIds は捨てる）
  * 冪等性: あり（何度通しても同じ形になる）
  * @param {Object} s - 保存されていたシフト種別
  * @returns {Object} 現在の形式のシフト種別
@@ -102,7 +102,6 @@ function normalizeShift(s) {
   return {
     id: s.id, name: s.name, start: s.start || null, end: s.end || null,
     colorId: s.colorId || nearestColorId(s.color),
-    followIds: Array.isArray(s.followIds) ? s.followIds.slice() : [],
     isDayOff: !!s.isDayOff,
   };
 }
@@ -121,32 +120,49 @@ function ensureDayOff(list, newId) {
   if (named) {
     return list.map(function(s){ return s === named ? Object.assign({}, s, { start:null, end:null, isDayOff:true }) : s; });
   }
-  return list.concat([{ id:newId, name:'休み', start:null, end:null, colorId:'8', followIds:[], isDayOff:true }]);
+  return list.concat([{ id:newId, name:'休み', start:null, end:null, colorId:'8', isDayOff:true }]);
 }
 
 /**
- * ボタン1回で入るシフト名の並び（1日目＋続けて入れる日）を返す
- * 削除済みの種別は飛ばす
+ * 旧データの「明け」種別（時刻なし）を取り除く
+ * 明けは日またぎシフトの2日目として表示するようになり、単独の種別は不要になったため
  * 冪等性: あり
- * @param {Object} shift - 押されたシフト種別
- * @returns {string[]} 1日目から順のシフト名
+ * @param {Object[]} list - シフト種別の一覧
+ * @returns {Object[]}
  */
-function shiftSequence(shift) {
-  var follows = shift.followIds.map(function(id) {
-    return shifts.find(function(x){ return x.id === id; });
-  }).filter(Boolean);
-  return [shift.name].concat(follows.map(function(x){ return x.name; }));
+function removeLegacyAke(list) {
+  return list.filter(function(s){ return !(s.name === '明け' && !s.start && !s.isDayOff); });
 }
 
 /**
- * シフト名 → 表示用スタイル（背景色・文字色）の CSS 文字列
- * 冪等性: あり（shifts が同じなら同じ結果）
- * @param {string} name - シフト名
- * @returns {string} 例 'background:#039be5;color:#fff;'。該当なしは ''
+ * id からシフト種別を返す
+ * 冪等性: あり
+ * @param {number} id - シフト種別 id
+ * @returns {?Object} 見つからなければ null
  */
-function shiftStyle(name) {
-  var s = shifts.find(function(x){ return x.name === name; });
-  if (!s) return '';
-  var hex = googleColor(s.colorId).hex;
+function findShift(id) {
+  return shifts.find(function(x){ return x.id === id; }) || null;
+}
+
+/**
+ * 日またぎシフト（終了時刻が開始時刻以前）かどうか
+ * 'HH:MM' は文字列のまま大小比較できる
+ * 冪等性: あり
+ * @param {Object} shift - シフト種別
+ * @returns {boolean}
+ */
+function isOvernight(shift) {
+  return !!(shift && shift.start && shift.end && shift.end <= shift.start);
+}
+
+/**
+ * シフト種別 → 表示用スタイル（背景色・文字色）の CSS 文字列
+ * 冪等性: あり
+ * @param {?Object} shift - シフト種別
+ * @returns {string} 例 'background:#039be5;color:#fff;'。種別が無ければ ''
+ */
+function shiftStyle(shift) {
+  if (!shift) return '';
+  var hex = googleColor(shift.colorId).hex;
   return 'background:' + hex + ';color:' + readableTextColor(hex) + ';';
 }

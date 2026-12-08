@@ -17,9 +17,10 @@ function showWarningScreen(keys, foreignEvents) {
   var html = '';
   keys.forEach(function(k) {
     var d = new Date(k), dow = ['日','月','火','水','木','金','土'][d.getDay()];
-    var sn = entries[k], bg = shiftStyle(sn);
-    var note = keysToInsert([k]).length ? '' : '（登録しない）';
-    html += '<tr><td>'+(d.getMonth()+1)+'/'+(d.getDate())+'（'+dow+'）</td><td style="'+bg+'">'+escapeHtml(sn)+note+'</td></tr>';
+    var entry = entries[k], bg = shiftStyle(entryShift(entry));
+    // 日またぎの2日目は前日の予定に含まれるので注記しない。時刻なしのシフトだけ「登録しない」
+    var note = (entry.isEnd || keysToInsert([k]).length) ? '' : '（登録しない）';
+    html += '<tr><td>'+(d.getMonth()+1)+'/'+(d.getDate())+'（'+dow+'）</td><td style="'+bg+'">'+escapeHtml(entryLabel(entry))+note+'</td></tr>';
   });
   document.getElementById('confirm-table').innerHTML = html;
   goTo('s03');

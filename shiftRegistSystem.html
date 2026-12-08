@@ -87,11 +87,6 @@
       </div>
     </div>
 
-    <!-- 続けて入れる日（ボタン1回で翌日以降も入力） -->
-    <div class="modal-label">続けて入れる日</div>
-    <ol id="follow-list" class="follow-list"></ol>
-    <select id="follow-add" onchange="addFollow(this)"></select>
-
     <div id="modal-err"></div>
     <div class="modal-btns">
       <button id="modal-save-btn" onclick="saveShift()">追加</button>
@@ -112,7 +107,7 @@
     <h3>使い方</h3>
     <ul>
       <li>日付をタップ → カーソル移動</li>
-      <li>シフトボタンをタップ → 入力（「夜勤→明け→休み」のボタンは3日分まとめて入力）</li>
+      <li>シフトボタンをタップ → 入力（日をまたぐシフトは「夜勤(始)」「夜勤(終)」の2日分）</li>
       <li>シフトボタンを長押し → 編集</li>
       <li>クリアボタン → 直前の入力を取り消す</li>
       <li>「+ 追加」でシフト種別を追加できます（「休み」は削除できません）</li>

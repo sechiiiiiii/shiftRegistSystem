@@ -1,4 +1,6 @@
-// ドメイン: ShiftCalendar（日付キー → シフト名 のフラットなMap）と日付ユーティリティ
+// ドメイン: ShiftCalendar（入力中のシフト）と日付ユーティリティ
+// entries = { 'YYYY-MM-DD': { id: シフト種別 id, isEnd: 日またぎシフトの2日目なら true } }
+// 名前ではなく id で持つので、入力後にシフト名を変えても崩れない
 
 var entries = {}, cursor = null, year = null, month = null;
 
@@ -31,16 +33,75 @@ function addDaysKey(key, n) {
 }
 
 /**
- * startKey から names を1日ずつ割り当てた { 日付キー: シフト名 } を返す
+ * 入力1件のシフト種別を返す
  * 冪等性: あり
- * @param {string} startKey - 1日目 'YYYY-MM-DD'
- * @param {string[]} names - 1日目から順のシフト名
- * @returns {Object<string,string>}
+ * @param {?Object} entry - entries の値
+ * @returns {?Object}
  */
-function buildSequenceEntries(startKey, names) {
-  var result = {};
-  names.forEach(function(name, i) { result[addDaysKey(startKey, i)] = name; });
-  return result;
+function entryShift(entry) {
+  return entry ? findShift(entry.id) : null;
+}
+
+/**
+ * 入力1件の表示名（日またぎシフトは 名前(始)／名前(終)）
+ * 冪等性: あり
+ * @param {?Object} entry - entries の値
+ * @returns {string}
+ */
+function entryLabel(entry) {
+  var shift = entryShift(entry);
+  if (!shift) return '';
+  if (!isOvernight(shift)) return shift.name;
+  return shift.name + (entry.isEnd ? '(終)' : '(始)');
+}
+
+/**
+ * key の入力と、日またぎシフトで対になっている日の日付キーを返す
+ * 冪等性: あり（entries が同じなら同じ結果）
+ * @param {string} key - 'YYYY-MM-DD'
+ * @returns {string[]} 入力が無ければ []
+ */
+function pairedKeys(key) {
+  var entry = entries[key];
+  if (!entry) return [];
+  var partner = addDaysKey(key, entry.isEnd ? -1 : 1);
+  var p = entries[partner];
+  // 相手側が同じ種別の逆の日なら対として扱う
+  var isPair = p && p.id === entry.id && p.isEnd !== entry.isEnd;
+  return isPair ? [key, partner].sort() : [key];
+}
+
+/**
+ * key の入力を消す。日またぎシフトは対になる日も一緒に消す
+ * @param {string} key - 'YYYY-MM-DD'
+ * @returns {string[]} 消した日付キー（昇順）
+ */
+function removeEntryAt(key) {
+  var keys = pairedKeys(key);
+  keys.forEach(function(k) { delete entries[k]; });
+  return keys;
+}
+
+/**
+ * startKey からシフトを入力する（日またぎなら翌日も）。重なる既存入力は対ごと上書きする
+ * @param {string} startKey - 'YYYY-MM-DD'
+ * @param {Object} shift - シフト種別
+ * @returns {string} 入力した最後の日の翌日
+ */
+function placeShift(startKey, shift) {
+  var days = isOvernight(shift) ? 2 : 1;
+  for (var i = 0; i < days; i++) removeEntryAt(addDaysKey(startKey, i));
+  entries[startKey] = { id: shift.id, isEnd: false };
+  if (days === 2) entries[addDaysKey(startKey, 1)] = { id: shift.id, isEnd: true };
+  return addDaysKey(startKey, days);
+}
+
+/**
+ * 指定した種別の入力をすべて消す（種別を削除したとき用）
+ * @param {number} id - シフト種別 id
+ */
+function removeEntriesOfShift(id) {
+  Object.keys(entries).forEach(function(k) { if (entries[k].id === id) delete entries[k]; });
 }
 
 /**
